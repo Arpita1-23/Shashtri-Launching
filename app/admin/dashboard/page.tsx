@@ -16,6 +16,7 @@ interface ApkInfo {
   version: string
   size: string
   uploadedAt: string
+  url?: string
 }
 
 export default function AdminDashboard() {
@@ -101,6 +102,7 @@ export default function AdminDashboard() {
 
       const res = await fetch("/api/admin/upload", {
         method: "POST",
+        credentials: "include",  // ensure cookie is sent
         body: formData,
       })
       const data = await res.json()
@@ -384,8 +386,10 @@ export default function AdminDashboard() {
 
                   {/* Download link */}
                   <a
-                    href="/downloads/shashtri.apk"
-                    download
+                    href={apkInfo.url || "/downloads/shashtri.apk"}
+                    download="shashtri.apk"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className={cn(
                       "flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5",
                       "text-sm font-medium text-primary hover:bg-primary/20 transition-colors"

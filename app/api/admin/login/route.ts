@@ -10,8 +10,8 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({ success: true })
     res.cookies.set('admin_token', process.env.ADMIN_SECRET!, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
+      secure: true,
+      sameSite: 'lax',   // 'lax' works better across redirects than 'strict'
       maxAge: 60 * 60 * 8, // 8 hours
       path: '/',
     })

@@ -12,6 +12,7 @@ interface ApkInfo {
   version: string
   size: string
   uploadedAt: string
+  url?: string
 }
 
 export function DownloadSection() {
@@ -29,7 +30,7 @@ export function DownloadSection() {
   const handleDownload = () => {
     if (!apkInfo?.available) return
     const a = document.createElement("a")
-    a.href = "/downloads/shashtri.apk"
+    a.href = apkInfo.url || "/downloads/shashtri.apk"
     a.download = "shashtri.apk"
     a.click()
   }
