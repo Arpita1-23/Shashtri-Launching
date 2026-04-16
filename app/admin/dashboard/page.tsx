@@ -110,8 +110,7 @@ export default function AdminDashboard() {
       uploadForm.append("timestamp", String(timestamp))
       uploadForm.append("signature", signature)
       uploadForm.append("public_id", public_id)
-      uploadForm.append("overwrite", "true")
-      uploadForm.append("invalidate", "true")
+      // overwrite & invalidate must NOT be appended — they were not part of the signature
 
       const xhr = new XMLHttpRequest()
       xhr.open("POST", `https://api.cloudinary.com/v1_1/${cloud_name}/raw/upload`)

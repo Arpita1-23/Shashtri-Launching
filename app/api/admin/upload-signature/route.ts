@@ -19,14 +19,10 @@ export async function POST(req: NextRequest) {
   const timestamp = Math.round(Date.now() / 1000)
   const public_id = 'shashtri-app/shashtri'
 
+  // Sign ONLY timestamp + public_id — do NOT include overwrite/invalidate/resource_type
+  // Those are sent as plain form fields but must NOT be in the signature
   const signature = cloudinary.utils.api_sign_request(
-    {
-      timestamp,
-      public_id,
-      overwrite: true,
-      invalidate: true,
-      resource_type: 'raw',
-    },
+    { timestamp, public_id },
     process.env.CLOUDINARY_API_SECRET!
   )
 
