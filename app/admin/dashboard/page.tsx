@@ -31,6 +31,7 @@ export default function AdminDashboard() {
   const [uploadStatus, setUploadStatus] = useState<"idle" | "success" | "error">("idle")
   const [statusMessage, setStatusMessage] = useState("")
   const [progress, setProgress] = useState(0)
+  const [progressLabel, setProgressLabel] = useState("")
 
   const fetchApkInfo = useCallback(async () => {
     const res = await fetch("/api/admin/apk-info")
@@ -43,7 +44,7 @@ export default function AdminDashboard() {
   }, [fetchApkInfo])
 
   const handleLogout = async () => {
-    await fetch("/api/admin/logout", { method: "POST" })
+    await fetch("/api/admin/logout", { method: "POST", credentials: "include" })
     router.push("/admin")
   }
 
@@ -68,16 +69,13 @@ export default function AdminDashboard() {
     }
   }
 
-  const formatSize = (bytes: number) => {
-    return (bytes / (1024 * 1024)).toFixed(1) + " MB"
-  }
+  const formatSize = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 
-  const formatDate = (iso: string) => {
-    return new Date(iso).toLocaleString("en-IN", {
+  const formatDate = (iso: string) =>
+    new Date(iso).toLocaleString("en-IN", {
       day: "2-digit", month: "short", year: "numeric",
-      hour: "2-digit", minute: "2-digit"
+      hour: "2-digit", minute: "2-digit",
     })
-  }
 
   const handleUpload = async () => {
     if (!selectedFile || !version.trim()) {
@@ -89,45 +87,87 @@ export default function AdminDashboard() {
     setUploading(true)
     setUploadStatus("idle")
     setProgress(0)
-
-    // Simulate progress
-    const interval = setInterval(() => {
-      setProgress((p) => (p < 85 ? p + 5 : p))
-    }, 200)
+    setProgressLabel("Getting upload signature...")
 
     try {
-      const formData = new FormData()
-      formData.append("apk", selectedFile)
-      formData.append("version", version)
-
-      const res = await fetch("/api/admin/upload", {
+      // Step 1 — get signed params from our API (tiny request, no file)
+      const sigRes = await fetch("/api/admin/upload-signature", {
         method: "POST",
-        credentials: "include",  // ensure cookie is sent
-        body: formData,
+        credentials: "include",
       })
-      const data = await res.json()
-
-      clearInterval(interval)
-      setProgress(100)
-
-      if (data.success) {
-        setUploadStatus("success")
-        setStatusMessage(`Version ${version} uploaded successfully!`)
-        setSelectedFile(null)
-        setVersion("")
-        if (fileInputRef.current) fileInputRef.current.value = ""
-        await fetchApkInfo()
-      } else {
-        setUploadStatus("error")
-        setStatusMessage(data.message || "Upload failed.")
+      if (!sigRes.ok) {
+        throw new Error("Failed to get upload signature. Are you logged in?")
       }
-    } catch {
-      clearInterval(interval)
+      const { signature, timestamp, public_id, api_key, cloud_name } = await sigRes.json()
+
+      setProgress(10)
+      setProgressLabel("Uploading to Cloudinary...")
+
+      // Step 2 — upload directly from browser to Cloudinary (bypasses Vercel)
+      const uploadForm = new FormData()
+      uploadForm.append("file", selectedFile)
+      uploadForm.append("api_key", api_key)
+      uploadForm.append("timestamp", String(timestamp))
+      uploadForm.append("signature", signature)
+      uploadForm.append("public_id", public_id)
+      uploadForm.append("overwrite", "true")
+      uploadForm.append("invalidate", "true")
+
+      const xhr = new XMLHttpRequest()
+      xhr.open("POST", `https://api.cloudinary.com/v1_1/${cloud_name}/raw/upload`)
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          const pct = Math.round((e.loaded / e.total) * 80) + 10
+          setProgress(pct)
+          setProgressLabel(`Uploading... ${pct}%`)
+        }
+      }
+
+      const cloudinaryResult = await new Promise<{ secure_url: string }>((resolve, reject) => {
+        xhr.onload = () => {
+          if (xhr.status === 200) {
+            resolve(JSON.parse(xhr.responseText))
+          } else {
+            reject(new Error(`Cloudinary upload failed: ${xhr.responseText}`))
+          }
+        }
+        xhr.onerror = () => reject(new Error("Network error during upload"))
+        xhr.send(uploadForm)
+      })
+
+      setProgress(92)
+      setProgressLabel("Saving release info...")
+
+      // Step 3 — save metadata via our API (tiny request)
+      const saveRes = await fetch("/api/admin/save-info", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          version,
+          size: formatSize(selectedFile.size),
+          url: cloudinaryResult.secure_url,
+        }),
+      })
+
+      if (!saveRes.ok) throw new Error("Failed to save release info")
+
+      setProgress(100)
+      setProgressLabel("Done!")
+      setUploadStatus("success")
+      setStatusMessage(`Version ${version} uploaded successfully!`)
+      setSelectedFile(null)
+      setVersion("")
+      if (fileInputRef.current) fileInputRef.current.value = ""
+      await fetchApkInfo()
+
+    } catch (err) {
       setUploadStatus("error")
-      setStatusMessage("Upload failed. Please try again.")
+      setStatusMessage(err instanceof Error ? err.message : "Upload failed. Please try again.")
     } finally {
       setUploading(false)
-      setTimeout(() => setProgress(0), 1000)
+      setTimeout(() => { setProgress(0); setProgressLabel("") }, 1500)
     }
   }
 
@@ -204,7 +244,7 @@ export default function AdminDashboard() {
 
         <div className="grid gap-6 lg:grid-cols-5">
 
-          {/* Upload Panel — left 3 cols */}
+          {/* Upload Panel */}
           <div className="lg:col-span-3 space-y-5">
 
             {/* Drop zone */}
@@ -229,7 +269,6 @@ export default function AdminDashboard() {
                 className="hidden"
                 onChange={handleFileSelect}
               />
-
               {selectedFile ? (
                 <div className="space-y-3">
                   <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
@@ -250,7 +289,7 @@ export default function AdminDashboard() {
                     <p className="font-semibold text-foreground">Drop your APK here</p>
                     <p className="text-sm text-muted-foreground">or click to browse files</p>
                   </div>
-                  <p className="text-xs text-muted-foreground">Only .apk files · Max 200MB</p>
+                  <p className="text-xs text-muted-foreground">Only .apk files · No size limit</p>
                 </div>
               )}
             </div>
@@ -277,7 +316,7 @@ export default function AdminDashboard() {
             {uploading && (
               <div className="space-y-2">
                 <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Uploading...</span>
+                  <span>{progressLabel}</span>
                   <span>{progress}%</span>
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
@@ -317,7 +356,7 @@ export default function AdminDashboard() {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                   </svg>
-                  Uploading APK...
+                  {progressLabel || "Uploading..."}
                 </span>
               ) : (
                 <span className="flex items-center gap-2">
@@ -328,10 +367,8 @@ export default function AdminDashboard() {
             </Button>
           </div>
 
-          {/* Current APK Info — right 2 cols */}
+          {/* Current APK Info */}
           <div className="lg:col-span-2 space-y-5">
-
-            {/* Current release card */}
             <div className="rounded-2xl border border-border/50 bg-card/80 backdrop-blur-sm p-6">
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="font-serif text-lg font-bold text-foreground">Current Release</h2>
@@ -346,7 +383,6 @@ export default function AdminDashboard() {
 
               {apkInfo?.available ? (
                 <div className="space-y-4">
-                  {/* APK icon */}
                   <div className="flex justify-center">
                     <div className="relative">
                       <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10">
@@ -366,7 +402,6 @@ export default function AdminDashboard() {
                       </div>
                       <span className="text-sm font-semibold text-foreground">{apkInfo.version}</span>
                     </div>
-
                     <div className="flex items-center justify-between rounded-xl bg-secondary/50 px-3 py-2.5">
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <HardDrive className="h-3.5 w-3.5" />
@@ -374,7 +409,6 @@ export default function AdminDashboard() {
                       </div>
                       <span className="text-sm font-semibold text-foreground">{apkInfo.size}</span>
                     </div>
-
                     <div className="flex items-center justify-between rounded-xl bg-secondary/50 px-3 py-2.5">
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <Clock className="h-3.5 w-3.5" />
@@ -384,9 +418,8 @@ export default function AdminDashboard() {
                     </div>
                   </div>
 
-                  {/* Download link */}
                   <a
-                    href={apkInfo.url || "/downloads/shashtri.apk"}
+                    href={apkInfo.url || "#"}
                     download="shashtri.apk"
                     target="_blank"
                     rel="noopener noreferrer"
@@ -410,7 +443,7 @@ export default function AdminDashboard() {
               )}
             </div>
 
-            {/* Instructions card */}
+            {/* Instructions */}
             <div className="rounded-2xl border border-border/50 bg-card/80 backdrop-blur-sm p-5">
               <h3 className="mb-3 font-serif text-sm font-bold text-foreground">How it works</h3>
               <ol className="space-y-2.5">
@@ -418,7 +451,8 @@ export default function AdminDashboard() {
                   "Select your .apk file",
                   "Enter the version number",
                   "Click Upload APK",
-                  "File goes live instantly on the website",
+                  "File uploads directly to Cloudinary CDN",
+                  "Download button goes live instantly",
                 ].map((step, i) => (
                   <li key={i} className="flex items-start gap-3">
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
