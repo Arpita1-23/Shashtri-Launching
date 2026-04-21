@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { PhoneMockup } from "@/components/phone-mockup"
 import { useInView } from "@/hooks/use-in-view"
 import { cn } from "@/lib/utils"
+import { APK } from "@/lib/apk"
 
 export function HeroSection() {
   const ref = useRef<HTMLElement>(null)
@@ -105,10 +106,10 @@ export function HeroSection() {
                 size="lg"
                 className="bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/25"
               >
-                <Link href="#download">
+                <a href={APK.url} download="shashtri.apk">
                   <Download className="mr-2 h-5 w-5" />
                   Download APK
-                </Link>
+                </a>
               </Button>
               <Button
                 asChild

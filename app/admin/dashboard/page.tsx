@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import {
-  Upload, LogOut, CheckCircle2, AlertCircle,
-  Smartphone, Clock, HardDrive, Tag,
-  CloudUpload, FileCheck, Sparkles, RefreshCw
+  LogOut, CheckCircle2, AlertCircle, Smartphone,
+  Clock, HardDrive, Tag, Sparkles, RefreshCw,
+  Link as LinkIcon, Github, ExternalLink, Save
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -21,22 +21,24 @@ interface ApkInfo {
 
 export default function AdminDashboard() {
   const router = useRouter()
-  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const [apkInfo, setApkInfo] = useState<ApkInfo | null>(null)
-  const [dragging, setDragging] = useState(false)
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [url, setUrl] = useState("")
   const [version, setVersion] = useState("")
-  const [uploading, setUploading] = useState(false)
-  const [uploadStatus, setUploadStatus] = useState<"idle" | "success" | "error">("idle")
+  const [size, setSize] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [status, setStatus] = useState<"idle" | "success" | "error">("idle")
   const [statusMessage, setStatusMessage] = useState("")
-  const [progress, setProgress] = useState(0)
-  const [progressLabel, setProgressLabel] = useState("")
 
   const fetchApkInfo = useCallback(async () => {
     const res = await fetch("/api/admin/apk-info")
     const data = await res.json()
     setApkInfo(data)
+    if (data.available) {
+      setUrl(data.url || "")
+      setVersion(data.version || "")
+      setSize(data.size || "")
+    }
   }, [])
 
   useEffect(() => {
@@ -48,127 +50,54 @@ export default function AdminDashboard() {
     router.push("/admin")
   }
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault()
-    setDragging(false)
-    const file = e.dataTransfer.files[0]
-    if (file?.name.endsWith(".apk")) {
-      setSelectedFile(file)
-      setUploadStatus("idle")
-    } else {
-      setUploadStatus("error")
-      setStatusMessage("Only .apk files are allowed.")
+  const handleSave = async () => {
+    if (!url.trim() || !version.trim()) {
+      setStatus("error")
+      setStatusMessage("GitHub URL and version number are required.")
+      return
+    }
+
+    // Basic URL validation
+    if (!url.startsWith("http")) {
+      setStatus("error")
+      setStatusMessage("Please enter a valid URL starting with https://")
+      return
+    }
+
+    setSaving(true)
+    setStatus("idle")
+
+    try {
+      const res = await fetch("/api/admin/save-release", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url.trim(), version: version.trim(), size: size.trim() }),
+      })
+
+      const data = await res.json()
+
+      if (data.success) {
+        setStatus("success")
+        setStatusMessage(`Version ${version} is now live on the website!`)
+        await fetchApkInfo()
+      } else {
+        setStatus("error")
+        setStatusMessage(data.message || "Failed to save release.")
+      }
+    } catch {
+      setStatus("error")
+      setStatusMessage("Something went wrong. Please try again.")
+    } finally {
+      setSaving(false)
     }
   }
-
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      setSelectedFile(file)
-      setUploadStatus("idle")
-    }
-  }
-
-  const formatSize = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 
   const formatDate = (iso: string) =>
     new Date(iso).toLocaleString("en-IN", {
       day: "2-digit", month: "short", year: "numeric",
       hour: "2-digit", minute: "2-digit",
     })
-
-  const handleUpload = async () => {
-    if (!selectedFile || !version.trim()) {
-      setUploadStatus("error")
-      setStatusMessage("Please select a file and enter a version number.")
-      return
-    }
-
-    setUploading(true)
-    setUploadStatus("idle")
-    setProgress(0)
-    setProgressLabel("Getting upload signature...")
-
-    try {
-      // Step 1 — get signed params from our API (tiny request, no file)
-      const sigRes = await fetch("/api/admin/upload-signature", {
-        method: "POST",
-        credentials: "include",
-      })
-      if (!sigRes.ok) {
-        throw new Error("Failed to get upload signature. Are you logged in?")
-      }
-      const { signature, timestamp, public_id, api_key, cloud_name } = await sigRes.json()
-
-      setProgress(10)
-      setProgressLabel("Uploading to Cloudinary...")
-
-      // Step 2 — upload directly from browser to Cloudinary (bypasses Vercel)
-      const uploadForm = new FormData()
-      uploadForm.append("file", selectedFile)
-      uploadForm.append("api_key", api_key)
-      uploadForm.append("timestamp", String(timestamp))
-      uploadForm.append("signature", signature)
-      uploadForm.append("public_id", public_id)
-      // overwrite & invalidate must NOT be appended — they were not part of the signature
-
-      const xhr = new XMLHttpRequest()
-      xhr.open("POST", `https://api.cloudinary.com/v1_1/${cloud_name}/raw/upload`)
-
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) {
-          const pct = Math.round((e.loaded / e.total) * 80) + 10
-          setProgress(pct)
-          setProgressLabel(`Uploading... ${pct}%`)
-        }
-      }
-
-      const cloudinaryResult = await new Promise<{ secure_url: string }>((resolve, reject) => {
-        xhr.onload = () => {
-          if (xhr.status === 200) {
-            resolve(JSON.parse(xhr.responseText))
-          } else {
-            reject(new Error(`Cloudinary upload failed: ${xhr.responseText}`))
-          }
-        }
-        xhr.onerror = () => reject(new Error("Network error during upload"))
-        xhr.send(uploadForm)
-      })
-
-      setProgress(92)
-      setProgressLabel("Saving release info...")
-
-      // Step 3 — save metadata via our API (tiny request)
-      const saveRes = await fetch("/api/admin/save-info", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          version,
-          size: formatSize(selectedFile.size),
-          url: cloudinaryResult.secure_url,
-        }),
-      })
-
-      if (!saveRes.ok) throw new Error("Failed to save release info")
-
-      setProgress(100)
-      setProgressLabel("Done!")
-      setUploadStatus("success")
-      setStatusMessage(`Version ${version} uploaded successfully!`)
-      setSelectedFile(null)
-      setVersion("")
-      if (fileInputRef.current) fileInputRef.current.value = ""
-      await fetchApkInfo()
-
-    } catch (err) {
-      setUploadStatus("error")
-      setStatusMessage(err instanceof Error ? err.message : "Upload failed. Please try again.")
-    } finally {
-      setUploading(false)
-      setTimeout(() => { setProgress(0); setProgressLabel("") }, 1500)
-    }
-  }
 
   return (
     <div className="relative min-h-screen overflow-hidden mandala-pattern">
@@ -194,8 +123,6 @@ export default function AdminDashboard() {
           </g>
         </svg>
       </div>
-
-      {/* Floating lights */}
       <div className="absolute left-[5%] top-[10%] h-3 w-3 animate-float rounded-full bg-primary/40 blur-sm pointer-events-none" />
       <div className="absolute right-[10%] top-[20%] h-2 w-2 animate-float-delayed rounded-full bg-primary/30 blur-sm pointer-events-none" />
       <div className="absolute left-[15%] bottom-[15%] h-4 w-4 animate-float rounded-full bg-primary/20 blur-sm pointer-events-none" />
@@ -237,73 +164,50 @@ export default function AdminDashboard() {
             Manage <span className="gradient-text">App Release</span>
           </h1>
           <p className="mt-2 text-muted-foreground">
-            Upload a new APK version to make it available for download on the website.
+            Publish a new APK version by linking it from GitHub Releases.
           </p>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-5">
 
-          {/* Upload Panel */}
+          {/* Left — form */}
           <div className="lg:col-span-3 space-y-5">
 
-            {/* Drop zone */}
-            <div
-              onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className={cn(
-                "relative cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition-all duration-300",
-                dragging
-                  ? "border-primary bg-primary/10 scale-[1.01]"
-                  : selectedFile
-                  ? "border-primary/60 bg-primary/5"
-                  : "border-border hover:border-primary/50 hover:bg-primary/5"
-              )}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".apk"
-                className="hidden"
-                onChange={handleFileSelect}
-              />
-              {selectedFile ? (
-                <div className="space-y-3">
-                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                    <FileCheck className="h-7 w-7" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-foreground">{selectedFile.name}</p>
-                    <p className="text-sm text-muted-foreground">{formatSize(selectedFile.size)}</p>
-                  </div>
-                  <p className="text-xs text-primary">Click to change file</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                    <CloudUpload className="h-7 w-7" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-foreground">Drop your APK here</p>
-                    <p className="text-sm text-muted-foreground">or click to browse files</p>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Only .apk files · No size limit</p>
-                </div>
-              )}
+            {/* GitHub instructions card */}
+            <div className="rounded-2xl border border-primary/20 bg-primary/5 p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <Github className="h-4 w-4 text-primary" />
+                <h3 className="text-sm font-semibold text-foreground">Step 1 — Upload APK to GitHub</h3>
+              </div>
+              <ol className="space-y-2">
+                {[
+                  "Go to your GitHub repo → Releases → Draft a new release",
+                  "Create a tag (e.g. v1.0.0) and attach your .apk file",
+                  "Publish the release",
+                  "Right-click the .apk file → Copy link address",
+                  "Paste the link below",
+                ].map((step, i) => (
+                  <li key={i} className="flex items-start gap-3">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-bold text-primary">
+                      {i + 1}
+                    </span>
+                    <span className="text-xs text-muted-foreground leading-relaxed">{step}</span>
+                  </li>
+                ))}
+              </ol>
             </div>
 
-            {/* Version input */}
+            {/* URL input */}
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground flex items-center gap-2">
-                <Tag className="h-4 w-4 text-primary" />
-                Version Number
+                <LinkIcon className="h-4 w-4 text-primary" />
+                GitHub Release Download URL
               </label>
               <input
-                type="text"
-                value={version}
-                onChange={(e) => setVersion(e.target.value)}
-                placeholder="e.g. 1.0.0"
+                type="url"
+                value={url}
+                onChange={(e) => { setUrl(e.target.value); setStatus("idle") }}
+                placeholder="https://github.com/yourname/shashtri/releases/download/v1.0.0/shashtri.apk"
                 className={cn(
                   "w-full rounded-xl border border-border bg-background/50 px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground",
                   "focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all"
@@ -311,31 +215,51 @@ export default function AdminDashboard() {
               />
             </div>
 
-            {/* Progress bar */}
-            {uploading && (
+            {/* Version + Size row */}
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>{progressLabel}</span>
-                  <span>{progress}%</span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-primary to-accent transition-all duration-300"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
+                <label className="text-sm font-medium text-foreground flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-primary" />
+                  Version
+                </label>
+                <input
+                  type="text"
+                  value={version}
+                  onChange={(e) => setVersion(e.target.value)}
+                  placeholder="e.g. 1.0.0"
+                  className={cn(
+                    "w-full rounded-xl border border-border bg-background/50 px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground",
+                    "focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all"
+                  )}
+                />
               </div>
-            )}
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground flex items-center gap-2">
+                  <HardDrive className="h-4 w-4 text-primary" />
+                  File Size
+                </label>
+                <input
+                  type="text"
+                  value={size}
+                  onChange={(e) => setSize(e.target.value)}
+                  placeholder="e.g. 59.5 MB"
+                  className={cn(
+                    "w-full rounded-xl border border-border bg-background/50 px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground",
+                    "focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all"
+                  )}
+                />
+              </div>
+            </div>
 
             {/* Status message */}
-            {uploadStatus !== "idle" && (
+            {status !== "idle" && (
               <div className={cn(
                 "flex items-center gap-3 rounded-xl border px-4 py-3 text-sm",
-                uploadStatus === "success"
+                status === "success"
                   ? "border-primary/30 bg-primary/10 text-primary"
                   : "border-destructive/30 bg-destructive/10 text-destructive"
               )}>
-                {uploadStatus === "success"
+                {status === "success"
                   ? <CheckCircle2 className="h-4 w-4 shrink-0" />
                   : <AlertCircle className="h-4 w-4 shrink-0" />
                 }
@@ -343,34 +267,34 @@ export default function AdminDashboard() {
               </div>
             )}
 
-            {/* Upload button */}
+            {/* Save button */}
             <Button
-              onClick={handleUpload}
-              disabled={uploading || !selectedFile || !version.trim()}
+              onClick={handleSave}
+              disabled={saving || !url.trim() || !version.trim()}
               className="w-full bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/25 py-3 rounded-xl font-medium"
             >
-              {uploading ? (
+              {saving ? (
                 <span className="flex items-center gap-2">
                   <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                   </svg>
-                  {progressLabel || "Uploading..."}
+                  Publishing...
                 </span>
               ) : (
                 <span className="flex items-center gap-2">
-                  <Upload className="h-4 w-4" />
-                  Upload APK
+                  <Save className="h-4 w-4" />
+                  Publish Release
                 </span>
               )}
             </Button>
           </div>
 
-          {/* Current APK Info */}
+          {/* Right — current release */}
           <div className="lg:col-span-2 space-y-5">
             <div className="rounded-2xl border border-border/50 bg-card/80 backdrop-blur-sm p-6">
               <div className="mb-5 flex items-center justify-between">
-                <h2 className="font-serif text-lg font-bold text-foreground">Current Release</h2>
+                <h2 className="font-serif text-lg font-bold text-foreground">Live Release</h2>
                 <button
                   onClick={fetchApkInfo}
                   className="text-muted-foreground hover:text-primary transition-colors"
@@ -411,15 +335,15 @@ export default function AdminDashboard() {
                     <div className="flex items-center justify-between rounded-xl bg-secondary/50 px-3 py-2.5">
                       <div className="flex items-center gap-2 text-muted-foreground">
                         <Clock className="h-3.5 w-3.5" />
-                        <span className="text-xs">Uploaded</span>
+                        <span className="text-xs">Published</span>
                       </div>
                       <span className="text-xs font-medium text-foreground">{formatDate(apkInfo.uploadedAt)}</span>
                     </div>
                   </div>
 
+                  {/* Test download */}
                   <a
-                    href={apkInfo.url || "#"}
-                    download="shashtri.apk"
+                    href={apkInfo.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={cn(
@@ -427,8 +351,8 @@ export default function AdminDashboard() {
                       "text-sm font-medium text-primary hover:bg-primary/20 transition-colors"
                     )}
                   >
-                    <Upload className="h-4 w-4 rotate-180" />
-                    Test Download
+                    <ExternalLink className="h-4 w-4" />
+                    Test Download Link
                   </a>
                 </div>
               ) : (
@@ -436,31 +360,23 @@ export default function AdminDashboard() {
                   <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary text-muted-foreground">
                     <Smartphone className="h-7 w-7" />
                   </div>
-                  <p className="text-sm font-medium text-foreground">No APK uploaded yet</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Upload your first release using the form</p>
+                  <p className="text-sm font-medium text-foreground">No release published yet</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Paste a GitHub release URL to go live</p>
                 </div>
               )}
             </div>
 
-            {/* Instructions */}
+            {/* Note about Vercel */}
             <div className="rounded-2xl border border-border/50 bg-card/80 backdrop-blur-sm p-5">
-              <h3 className="mb-3 font-serif text-sm font-bold text-foreground">How it works</h3>
-              <ol className="space-y-2.5">
-                {[
-                  "Select your .apk file",
-                  "Enter the version number",
-                  "Click Upload APK",
-                  "File uploads directly to Cloudinary CDN",
-                  "Download button goes live instantly",
-                ].map((step, i) => (
-                  <li key={i} className="flex items-start gap-3">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
-                      {i + 1}
-                    </span>
-                    <span className="text-xs text-muted-foreground leading-relaxed">{step}</span>
-                  </li>
-                ))}
-              </ol>
+              <div className="flex items-start gap-3">
+                <Github className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-xs font-semibold text-foreground mb-1">Why GitHub Releases?</p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Hosting platforms limit file uploads to a few MB. GitHub Releases supports files up to 2GB for free — perfect for APKs of any size.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>

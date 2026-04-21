@@ -4,6 +4,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { Download, Facebook, Twitter, Instagram, Youtube } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { APK } from "@/lib/apk"
 
 const footerLinks = {
   product: [
@@ -63,10 +64,10 @@ export function Footer() {
               asChild
               className="mt-6 bg-primary text-primary-foreground hover:bg-primary/90"
             >
-              <Link href="#download">
+              <a href={APK.url} download="shashtri.apk">
                 <Download className="mr-2 h-4 w-4" />
                 Download APK
-              </Link>
+              </a>
             </Button>
           </div>
 

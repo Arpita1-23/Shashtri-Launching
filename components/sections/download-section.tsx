@@ -1,39 +1,16 @@
 "use client"
 
-import { useRef, useEffect, useState } from "react"
+import { useRef } from "react"
 import { Download, Smartphone } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PhoneMockup } from "@/components/phone-mockup"
 import { useInView } from "@/hooks/use-in-view"
 import { cn } from "@/lib/utils"
-
-interface ApkInfo {
-  available: boolean
-  version: string
-  size: string
-  uploadedAt: string
-  url?: string
-}
+import { APK } from "@/lib/apk"
 
 export function DownloadSection() {
   const ref = useRef<HTMLElement>(null)
   const isInView = useInView(ref, { once: true })
-  const [apkInfo, setApkInfo] = useState<ApkInfo | null>(null)
-
-  useEffect(() => {
-    fetch("/api/admin/apk-info")
-      .then((r) => r.json())
-      .then(setApkInfo)
-      .catch(() => {})
-  }, [])
-
-  const handleDownload = () => {
-    if (!apkInfo?.available) return
-    const a = document.createElement("a")
-    a.href = apkInfo.url || "/downloads/shashtri.apk"
-    a.download = "shashtri.apk"
-    a.click()
-  }
 
   return (
     <section
@@ -80,39 +57,28 @@ export function DownloadSection() {
             </p>
 
             <div className="flex flex-col gap-4 sm:flex-row sm:justify-center lg:justify-start">
-              {apkInfo?.available ? (
-                <Button
-                  onClick={handleDownload}
-                  size="lg"
-                  className="bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/25"
-                >
+              <Button
+                asChild
+                size="lg"
+                className="bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/25"
+              >
+                <a href={APK.url} download="shashtri.apk">
                   <Download className="mr-2 h-5 w-5" />
                   Download APK
-                </Button>
-              ) : (
-                <Button
-                  size="lg"
-                  disabled
-                  className="bg-primary/50 text-primary-foreground cursor-not-allowed shadow-lg shadow-primary/10"
-                >
-                  <Download className="mr-2 h-5 w-5" />
-                  Coming Soon
-                </Button>
-              )}
+                </a>
+              </Button>
             </div>
 
             {/* App info */}
             <div className="mt-8 flex flex-wrap justify-center gap-8 text-sm text-muted-foreground lg:justify-start">
               <div>
-                <span className="font-semibold text-foreground">Version:</span>{" "}
-                {apkInfo?.available ? apkInfo.version : "—"}
+                <span className="font-semibold text-foreground">Version:</span> {APK.version}
               </div>
               <div>
-                <span className="font-semibold text-foreground">Size:</span>{" "}
-                {apkInfo?.available ? apkInfo.size : "—"}
+                <span className="font-semibold text-foreground">Size:</span> {APK.size}
               </div>
               <div>
-                <span className="font-semibold text-foreground">Android:</span> 6.0+
+                <span className="font-semibold text-foreground">Android:</span> {APK.android}
               </div>
             </div>
           </div>

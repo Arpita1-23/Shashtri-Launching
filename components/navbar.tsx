@@ -7,6 +7,7 @@ import { Menu, X, Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { cn } from "@/lib/utils"
+import { APK } from "@/lib/apk"
 
 const navLinks = [
   { href: "#features", label: "Features" },
@@ -73,10 +74,10 @@ export function Navbar() {
               asChild
               className="hidden bg-primary text-primary-foreground hover:bg-primary/90 sm:inline-flex"
             >
-              <Link href="#download">
+              <a href={APK.url} download="shashtri.apk">
                 <Download className="mr-2 h-4 w-4" />
                 Download APK
-              </Link>
+              </a>
             </Button>
 
             {/* Mobile menu button */}
@@ -106,10 +107,10 @@ export function Navbar() {
                 </Link>
               ))}
               <Button asChild className="mt-4 w-full bg-primary text-primary-foreground">
-                <Link href="#download">
+                <a href={APK.url} download="shashtri.apk">
                   <Download className="mr-2 h-4 w-4" />
                   Download APK
-                </Link>
+                </a>
               </Button>
             </div>
           </div>
